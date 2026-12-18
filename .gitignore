@@ -1,0 +1,19 @@
+# Secrets & local environment
+.env
+venv/
+
+# Python cache & bytecode
+__pycache__/
+*.pyc
+
+# Raw ESC-50 dataset archive (keep curated demo clips in data/samples/*.wav)
+data/esc50/
+
+# OS metadata
+.DS_Store
+
+# Ensure trained model artifacts and sample audio stay tracked
+!models/forestear_cnn.pt
+!models/anomaly_iforest.joblib
+!models/eval_metrics.json
+!data/samples/*.wav

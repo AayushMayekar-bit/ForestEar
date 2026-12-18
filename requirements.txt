@@ -1,0 +1,14 @@
+streamlit
+plotly
+librosa
+soundfile
+matplotlib
+pandas
+numpy
+scipy
+python-dotenv
+google-genai
+torch
+silero-vad
+scikit-learn
+joblib

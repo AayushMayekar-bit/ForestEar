@@ -1,0 +1,112 @@
+{
+  "precision": 83.5,
+  "recall": 83.3,
+  "f1_score": 83.3,
+  "accuracy": 83.3,
+  "false_alarm_count": 0,
+  "total_clips": 48,
+  "false_alarm_display": "0 / 48 clips",
+  "classes": [
+    "chainsaw",
+    "axe_chop",
+    "motorbike",
+    "rain",
+    "bird",
+    "wind"
+  ],
+  "confusion_matrix": [
+    [
+      8,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      8,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      7,
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      6,
+      2,
+      0
+    ],
+    [
+      0,
+      0,
+      1,
+      0,
+      5,
+      2
+    ],
+    [
+      0,
+      0,
+      1,
+      0,
+      1,
+      6
+    ]
+  ],
+  "per_class": [
+    {
+      "Class": "chainsaw",
+      "Precision": "100.0%",
+      "Recall": "100.0%",
+      "Support": 8,
+      "Top Confuser": "None (0 errors)"
+    },
+    {
+      "Class": "axe_chop",
+      "Precision": "100.0%",
+      "Recall": "100.0%",
+      "Support": 8,
+      "Top Confuser": "None (0 errors)"
+    },
+    {
+      "Class": "motorbike",
+      "Precision": "77.8%",
+      "Recall": "87.5%",
+      "Support": 8,
+      "Top Confuser": "rain (1/8)"
+    },
+    {
+      "Class": "rain",
+      "Precision": "85.7%",
+      "Recall": "75.0%",
+      "Support": 8,
+      "Top Confuser": "bird (2/8)"
+    },
+    {
+      "Class": "bird",
+      "Precision": "62.5%",
+      "Recall": "62.5%",
+      "Support": 8,
+      "Top Confuser": "wind (2/8) \u00b7 motorbike (1/8)"
+    },
+    {
+      "Class": "wind",
+      "Precision": "75.0%",
+      "Recall": "75.0%",
+      "Support": 8,
+      "Top Confuser": "motorbike (1/8) \u00b7 bird (1/8)"
+    }
+  ],
+  "subtitle": "Evaluated on 48 held-out ESC-50 validation clips (8 per class) loaded from models/eval_metrics.json."
+}
