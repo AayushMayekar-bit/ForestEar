@@ -8,7 +8,7 @@ from typing import Any
 from dotenv import load_dotenv
 
 SUPPORTED_LANGUAGES = ("English", "Hindi", "Marathi")
-GEMINI_MODELS = ("gemini-3.6-flash", "gemini-4-hydrogen")
+GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.5-flash-lite")
 
 
 def _parse_confidence(conf_raw: Any) -> float:
@@ -202,7 +202,7 @@ def generate_incident_alert(
                 f"- Explicit reminder: Human ranger verification is required before action."
             )
             last_exc: Exception | None = None
-            for model_name in GEMINI_MODELS:
+            for idx, model_name in enumerate(GEMINI_MODELS):
                 try:
                     response = client.models.generate_content(
                         model=model_name,
@@ -226,11 +226,23 @@ def generate_incident_alert(
                         }
                 except Exception as model_exc:
                     last_exc = model_exc
+                    err_text = str(model_exc)
+                    err_code = getattr(model_exc, "code", None)
                     print(
                         f"[ForestEar Gemini Alert Error] model={model_name} "
                         f"{type(model_exc).__name__}: {model_exc}",
                         flush=True,
                     )
+                    is_retryable_model_err = (
+                        err_code in (429, 404)
+                        or "429" in err_text
+                        or "404" in err_text
+                        or "RESOURCE_EXHAUSTED" in err_text.upper()
+                        or "NOT_FOUND" in err_text.upper()
+                    )
+                    if idx < len(GEMINI_MODELS) - 1 and is_retryable_model_err:
+                        continue
+                    break
             if last_exc is not None:
                 error_detail = f"{type(last_exc).__name__}: {str(last_exc).splitlines()[0][:140]}"
         except Exception as exc:

@@ -1415,6 +1415,7 @@ def init_session_state(default_sensor: str) -> None:
         "_scenario_override": None,
         "_last_analysis_sig": None,
         "alert_language": SUPPORTED_LANGUAGES[0],
+        "alert_cache": {},
         "generated_alert": None,
         "_alert_sig": None,
     }
@@ -3936,7 +3937,7 @@ def main() -> None:
                     <div class="fe-micro-label">DISPATCH BRIEFING</div>
                     <div class="fe-card-title" style="margin-top:0.15rem;">GenAI Ranger Alert Center & Human-in-the-Loop Verification</div>
                     <div style="color:var(--fe-muted); font-size:0.85rem;">
-                        Multilingual dispatch briefings powered by Gemini AI (<code>gemini-3.6-flash</code>) with automatic offline template fallback.
+                        Multilingual dispatch briefings powered by Gemini AI (<code>gemini-2.5-flash</code>) with automatic fallback to <code>gemini-2.5-flash-lite</code> and offline templates.
                         Every incident requires explicit ranger confirmation before enforcement.
                     </div>
                 </div>
@@ -4003,19 +4004,38 @@ def main() -> None:
                 ),
             }
 
-            alert_sig = (
-                alert_incident_data.get("sensor"),
-                alert_incident_data.get("predicted_class"),
-                alert_incident_data.get("confidence"),
-                selected_lang,
+            raw_conf = alert_incident_data.get("confidence", 0.94)
+            if isinstance(raw_conf, str):
+                try:
+                    conf_val = float(raw_conf.strip().rstrip("%"))
+                    conf_num = conf_val / 100.0 if conf_val > 1.0 else conf_val
+                except ValueError:
+                    conf_num = 0.0
+            else:
+                try:
+                    conf_val = float(raw_conf)
+                    conf_num = conf_val / 100.0 if conf_val > 1.0 else conf_val
+                except (TypeError, ValueError):
+                    conf_num = 0.0
+
+            alert_key = (
+                str(alert_sensor_obj.get("id", alert_sensor_obj["name"])),
+                str(alert_incident_data.get("predicted_class", "chainsaw")),
+                round(conf_num, 2),
+                str(selected_lang),
+                alert_route["total_cost"],
             )
-            if refresh_alert or st.session_state["generated_alert"] is None or st.session_state["_alert_sig"] != alert_sig:
-                st.session_state["generated_alert"] = generate_incident_alert(
+            alert_cache: dict[tuple[Any, ...], dict[str, Any]] = st.session_state.setdefault(
+                "alert_cache", {}
+            )
+            if refresh_alert or alert_key not in alert_cache:
+                alert_cache[alert_key] = generate_incident_alert(
                     incident_data=alert_incident_data,
                     route_summary=route_summary,
                     language=selected_lang,
                 )
-                st.session_state["_alert_sig"] = alert_sig
+            st.session_state["generated_alert"] = alert_cache[alert_key]
+            st.session_state["_alert_sig"] = alert_key
 
             gen_alert = st.session_state["generated_alert"]
             clean_alert_title = strip_emojis(gen_alert["title"])
@@ -4053,8 +4073,6 @@ def main() -> None:
                     unsafe_allow_html=True,
                 )
                 st.markdown(gen_alert["body"])
-                if gen_alert.get("error_detail"):
-                    st.caption(f"Debug fallback note: {gen_alert['error_detail']}")
 
             st.markdown("#### Human-in-the-Loop Verification")
             has_pending = len(pending_indices) > 0
