@@ -10,6 +10,7 @@ import io
 import json
 from pathlib import Path
 import re
+import time
 from typing import Any
 
 import librosa
@@ -1372,7 +1373,18 @@ def cached_acoustic_drivers(audio_bytes: bytes) -> dict[str, Any]:
 
 @st.cache_data(show_spinner=False)
 def cached_speech_check(audio_bytes: bytes) -> dict[str, Any]:
-    return check_human_speech(audio_bytes)
+    t0 = time.perf_counter()
+    res = dict(check_human_speech(audio_bytes))
+    res["vad_ms"] = (time.perf_counter() - t0) * 1000.0
+    return res
+
+
+def _fmt_ms(ms: float | None) -> str:
+    if ms is None:
+        return "Off"
+    if ms < 1.0:
+        return "<1ms"
+    return f"{ms:.0f}ms"
 
 
 def _format_pct_metric(val: Any) -> str:
@@ -1682,6 +1694,7 @@ def _evaluate_audio_detection(
     if raw_bytes is not None and st.session_state.get("_active_audio_source") in ("upload", "mic"):
         sig = (*sig, hashlib.sha1(raw_bytes).hexdigest()[:10])
     override = st.session_state.get("_scenario_override")
+    t0_ml = time.perf_counter()
     if override is not None and st.session_state.get("demo_scenario", "").startswith("4."):
         result = dict(override)
     else:
@@ -1689,6 +1702,8 @@ def _evaluate_audio_detection(
             raw_bytes if raw_bytes is not None else clip_label,
             filename=clip_label,
         )
+    ml_ms = (time.perf_counter() - t0_ml) * 1000.0
+    st.session_state["_last_ml_ms"] = ml_ms
 
     if (
         force_update
@@ -2927,6 +2942,9 @@ def render_acoustic_classification_card(
     drivers: dict[str, Any],
     *,
     vad_enabled: bool = True,
+    vad_ms: float | None = None,
+    ml_ms: float | None = None,
+    route_ms: float | None = None,
     is_dark: bool = True,
 ) -> None:
     t = get_theme_tokens(is_dark)
@@ -2996,6 +3014,10 @@ def render_acoustic_classification_card(
         f"{drivers['spectral_flatness']:.3f} Flatness · "
         f"{drivers['rms_db']:.1f} dB RMS"
     )
+    vad_lat = _fmt_ms(vad_ms) if vad_enabled else "Off"
+    ml_lat = _fmt_ms(ml_ms if ml_ms is not None else 0.0)
+    route_lat = _fmt_ms(route_ms if route_ms is not None else 0.0)
+    latency_line = f"CPU Latency: VAD {vad_lat} · ML {ml_lat} · Route {route_lat}"
 
     card_html = (
         f'<div class="fe-card" style="padding:0.95rem 1.05rem; margin-bottom:0.75rem;">'
@@ -3016,6 +3038,9 @@ def render_acoustic_classification_card(
         f'{confuser_html}'
         f'<div class="fe-mono" style="border-top:1px solid var(--fe-border); padding-top:0.52rem; font-size:0.73rem; color:var(--fe-muted);">'
         f'{html.escape(drivers_line)}'
+        f'</div>'
+        f'<div class="fe-mono" style="margin-top:0.22rem; font-size:0.73rem; color:var(--fe-muted);">'
+        f'{html.escape(latency_line)}'
         f'</div>'
         f'</div>'
     )
@@ -3711,6 +3736,22 @@ def main() -> None:
                                 force_update=run_clicked,
                             )
                             drivers = cached_acoustic_drivers(audio_bytes)
+                            vad_ms = (
+                                float(vad_res.get("vad_ms", 0.0))
+                                if (privacy_enabled and vad_res is not None)
+                                else None
+                            )
+                            ml_ms = float(st.session_state.get("_last_ml_ms", 0.0))
+                            t0_route = time.perf_counter()
+                            find_route(
+                                grid=grid_cells,
+                                start=(int(base_entity["row"]), int(base_entity["col"])),
+                                goal=(int(sensor_info["row"]), int(sensor_info["col"])),
+                                algorithm="A*",
+                                heuristic="Manhattan",
+                                terrain_costs=terrain_costs,
+                            )
+                            route_ms = (time.perf_counter() - t0_route) * 1000.0
 
                             # Card 2: Acoustic Classification
                             render_acoustic_classification_card(
@@ -3718,6 +3759,9 @@ def main() -> None:
                                 threshold,
                                 drivers,
                                 vad_enabled=privacy_enabled,
+                                vad_ms=vad_ms,
+                                ml_ms=ml_ms,
+                                route_ms=route_ms,
                                 is_dark=is_dark,
                             )
 
