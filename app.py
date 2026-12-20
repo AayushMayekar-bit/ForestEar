@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 from datetime import datetime
+import hashlib
 import html
 import io
 import json
@@ -664,6 +665,54 @@ def build_theme_css(is_dark: bool, active_page_slug: str = "live_monitor") -> st
         color: var(--fe-muted) !important;
         font-size: 0.8rem !important;
         font-weight: 500 !important;
+    }}
+
+    div.st-key-live_upload_exp button[data-baseweb="tab"] {{
+        padding: 0.3rem 0.65rem !important;
+        font-size: 0.78rem !important;
+    }}
+
+    /* Live Mic Audio Input (theme-adaptive) */
+    [data-testid="stAudioInput"],
+    [data-testid="stAudioInput"] > div {{
+        width: 100% !important;
+        max-width: 100% !important;
+    }}
+
+    [data-testid="stAudioInput"] > div {{
+        background-color: var(--fe-surface) !important;
+        border: 1px solid var(--fe-border) !important;
+        border-radius: 10px !important;
+        color: var(--fe-text) !important;
+    }}
+
+    [data-testid="stAudioInput"] > div > div {{
+        background-color: var(--fe-elevated) !important;
+        border: 1px solid var(--fe-border) !important;
+        border-radius: 8px !important;
+        color: var(--fe-text) !important;
+    }}
+
+    [data-testid="stAudioInput"] button {{
+        background-color: var(--fe-elevated) !important;
+        border: 1px solid var(--fe-border) !important;
+        color: var(--fe-text) !important;
+    }}
+
+    [data-testid="stAudioInput"] [data-testid="stAudioInputWaveformTimeCode"],
+    [data-testid="stAudioInput"] span,
+    [data-testid="stAudioInput"] p {{
+        background-color: transparent !important;
+        background: transparent !important;
+        color: var(--fe-text) !important;
+    }}
+
+    [data-testid="stAudioInput"] div {{
+        color: var(--fe-text) !important;
+    }}
+
+    [data-testid="stAudioInput"] svg {{
+        fill: var(--fe-text) !important;
     }}
 
     [data-testid="stExpander"] details,
@@ -1411,6 +1460,7 @@ def init_session_state(default_sensor: str) -> None:
         "detection_threshold": 0.70,
         "enable_privacy_vad": True,
         "selected_sample_clip": SAMPLE_CLIPS[0],
+        "_active_audio_source": "sample",
         "demo_scenario": DEMO_SCENARIOS[0],
         "_scenario_override": None,
         "_last_analysis_sig": None,
@@ -1465,6 +1515,33 @@ def _on_manual_control_change() -> None:
     st.session_state["dual_threats"] = []
 
 
+def _on_sample_clip_change() -> None:
+    st.session_state["_active_audio_source"] = "sample"
+    _on_manual_control_change()
+
+
+def _on_upload_audio_change() -> None:
+    if st.session_state.get("custom_wav_uploader") is not None:
+        st.session_state["_active_audio_source"] = "upload"
+    elif st.session_state.get("custom_mic_input") is not None:
+        st.session_state["_active_audio_source"] = "mic"
+    else:
+        st.session_state["_active_audio_source"] = "sample"
+    st.session_state["_last_analysis_sig"] = None
+    _on_manual_control_change()
+
+
+def _on_mic_audio_change() -> None:
+    if st.session_state.get("custom_mic_input") is not None:
+        st.session_state["_active_audio_source"] = "mic"
+    elif st.session_state.get("custom_wav_uploader") is not None:
+        st.session_state["_active_audio_source"] = "upload"
+    else:
+        st.session_state["_active_audio_source"] = "sample"
+    st.session_state["_last_analysis_sig"] = None
+    _on_manual_control_change()
+
+
 def _on_scenario_change(sensor_by_name: dict[str, dict[str, Any]]) -> None:
     scenario = st.session_state.get("demo_scenario", "Manual Control")
     if scenario == "Manual Control":
@@ -1473,6 +1550,7 @@ def _on_scenario_change(sensor_by_name: dict[str, dict[str, Any]]) -> None:
         return
 
     st.session_state["detection_threshold"] = 0.70
+    st.session_state["_active_audio_source"] = "sample"
     st.session_state["generated_alert"] = None
     st.session_state["_alert_sig"] = None
 
@@ -1600,7 +1678,9 @@ def _evaluate_audio_detection(
     *,
     force_update: bool = False,
 ) -> dict[str, Any]:
-    sig = (clip_label, sensor_info["name"], round(threshold, 2))
+    sig: tuple[Any, ...] = (clip_label, sensor_info["name"], round(threshold, 2))
+    if raw_bytes is not None and st.session_state.get("_active_audio_source") in ("upload", "mic"):
+        sig = (*sig, hashlib.sha1(raw_bytes).hexdigest()[:10])
     override = st.session_state.get("_scenario_override")
     if override is not None and st.session_state.get("demo_scenario", "").startswith("4."):
         result = dict(override)
@@ -1640,6 +1720,7 @@ def _simulate_sensor5_incident(sensor5_info: dict[str, Any]) -> None:
     st.session_state["sidebar_sensor"] = sensor5_info["name"]
     st.session_state["active_sensor"] = sensor5_info["name"]
     st.session_state["selected_sample_clip"] = "chainsaw.wav"
+    st.session_state["_active_audio_source"] = "sample"
     st.session_state["detection_result"] = result
     st.session_state["incident_active"] = True
     st.session_state["alert_sensors"] = [sensor5_info["name"]]
@@ -2519,9 +2600,9 @@ def build_forest_map(
 
 
 def load_audio_signal(
-    sample_name: str, uploaded_file: Any
+    sample_name: str, uploaded_file: Any, *, fallback_label: str = "custom_audio.wav"
 ) -> tuple[np.ndarray, int, bytes, str]:
-    """Load audio either from uploaded WAV or selected sample WAV."""
+    """Load audio either from uploaded/recorded WAV bytes or selected sample WAV."""
     if uploaded_file is not None:
         raw_bytes = uploaded_file.getvalue()
         data, sr = sf.read(io.BytesIO(raw_bytes), dtype="float32")
@@ -2530,7 +2611,8 @@ def load_audio_signal(
         if sr != 22050:
             data = librosa.resample(data, orig_sr=sr, target_sr=22050)
             sr = 22050
-        return data, sr, raw_bytes, uploaded_file.name
+        clip_name = getattr(uploaded_file, "name", None) or fallback_label
+        return data, sr, raw_bytes, clip_name
 
     sample_path = SAMPLES_DIR / sample_name
     raw_bytes = sample_path.read_bytes()
@@ -3541,21 +3623,34 @@ def main() -> None:
                             "Audio Source (Sample Clip)",
                             options=available_samples,
                             key="selected_sample_clip",
-                            on_change=_on_manual_control_change,
+                            on_change=_on_sample_clip_change,
                             label_visibility="collapsed",
                         )
 
                         uploaded_wav = st.session_state.get("custom_wav_uploader")
+                        mic_audio = st.session_state.get("custom_mic_input")
+                        active_src = st.session_state.get("_active_audio_source", "sample")
+                        custom_audio = None
+                        fallback_custom_name = "custom_audio.wav"
+                        if active_src == "mic" and mic_audio is not None:
+                            custom_audio = mic_audio
+                            fallback_custom_name = "mic_recording.wav"
+                        elif active_src == "upload" and uploaded_wav is not None:
+                            custom_audio = uploaded_wav
+                            fallback_custom_name = "uploaded_clip.wav"
 
                         try:
                             y, sr, audio_bytes, clip_label = load_audio_signal(
-                                selected_sample, uploaded_wav
+                                selected_sample,
+                                custom_audio,
+                                fallback_label=fallback_custom_name,
                             )
                             st.session_state["current_audio"] = {
                                 "label": clip_label,
                                 "sample_rate": sr,
                                 "duration_sec": round(len(y) / sr, 2),
                                 "sensor": selected_sensor,
+                                "source": active_src,
                             }
 
                             vad_blocked = False
@@ -3583,14 +3678,24 @@ def main() -> None:
                             st.error(f"Could not decode audio file: {exc}")
 
                         with st.container(key="live_upload_exp"):
-                            with st.expander("+ Upload custom recording", expanded=False):
-                                st.file_uploader(
-                                    "Upload WAV audio clip",
-                                    type=["wav"],
-                                    accept_multiple_files=False,
-                                    key="custom_wav_uploader",
-                                    label_visibility="collapsed",
-                                )
+                            with st.expander("+ Custom Audio Input (Upload / Mic)", expanded=False):
+                                tab_upload, tab_mic = st.tabs(["Upload .wav", "Record Mic"])
+                                with tab_upload:
+                                    st.file_uploader(
+                                        "Upload WAV audio clip",
+                                        type=["wav"],
+                                        accept_multiple_files=False,
+                                        key="custom_wav_uploader",
+                                        on_change=_on_upload_audio_change,
+                                        label_visibility="collapsed",
+                                    )
+                                with tab_mic:
+                                    st.audio_input(
+                                        "Record 3–5s clip",
+                                        key="custom_mic_input",
+                                        on_change=_on_mic_audio_change,
+                                        label_visibility="collapsed",
+                                    )
 
                     if y is not None and audio_bytes:
                         if vad_blocked and vad_res is not None:
